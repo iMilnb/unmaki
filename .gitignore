@@ -1,0 +1,9 @@
+# Image export artifact (podman save)
+unmaki.tar
+unmaki.tar.gz
+
+# MAKIHOME runtime state (live maki config/state/logs), not source
+home/
+
+# Handover notes for the in-container agent, not project docs
+HANDOVER.md
