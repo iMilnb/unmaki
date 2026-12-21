@@ -212,14 +212,17 @@ stale entries mean "boot that container".
 `/intercom` inside maki prints the session's socket, every live announcement
 (name, id, tier, model, role; `(heartbeat lost)` when one stops), task states
 and owed replies, and says which rule produced the path. Peers are addressed
-by title (`/rename` moves the address live; `MAKI_PEONS_NAME` pins it). An
-exited container leaves its `.sock` files behind in the shared dir (nothing
-removes them); the announcement goes stale within 30 s and the sockets are
-harmless until then — delete them by hand once a container is gone for good.
-Note: with `MAKIHOME`, seeding only runs on a fresh dir — but the entrypoint's
-`maki-peons-ensure.sh` installs the plugin into any mounted home at every
-start, so pre-existing home dirs get it automatically (other image-home
-changes still need a re-seed).
+by title (`/rename` moves the address live; `MAKI_PEONS_NAME` pins it).
+Cleanup is automatic: when a container's session command exits, the entrypoint
+wrapper runs `maki-peons-cleanup.sh`, which removes everything announcing your
+peer name — all your `peers/<id>.json` (including orphans from earlier
+sessions), the `s-<id>.sock` files belonging to them, and your `<name>.sock`
+alias — so nothing stacks up in the shared dir. Other peers are untouched, as
+their announcements carry their own names; with the documented distinct
+`MAKI_PEONS_NAME`s, name-matching is exactly ownership-scoped. Note: with `MAKIHOME`, seeding
+only runs on a fresh dir — but the entrypoint's `maki-peons-ensure.sh`
+installs the plugin into any mounted home at every start, so pre-existing home
+dirs get it automatically (other image-home changes still need a re-seed).
 
 ### Verifying a fleet end-to-end
 

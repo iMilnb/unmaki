@@ -188,6 +188,7 @@ RUN set -eux; \
     rm -rf /tmp/maki-peons
 
 COPY --chmod=755 maki-peons-ensure.sh /usr/local/bin/maki-peons-ensure.sh
+COPY --chmod=755 maki-peons-cleanup.sh /usr/local/bin/maki-peons-cleanup.sh
 
 # Bake the install into the image home (fresh containers and the MAKIHOME seed
 # both start from it); entrypoint.sh re-runs it at every start for mounted homes.
