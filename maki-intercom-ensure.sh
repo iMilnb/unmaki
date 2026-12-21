@@ -10,23 +10,28 @@
 # build runs it once so the image home (and anything seeded from it) already
 # carries the plugin.
 #
-# Idempotent and non-destructive: intercom.lua, lua/plugin.toml and the config
-# dir's own plugin.toml (maki only applies the lua/ manifests once it exists)
-# are created only when missing — an existing manifest is never overwritten —
-# and require("intercom") is appended to init.lua only when absent. A home
-# whose lua/plugin.toml lacks session_write still loads intercom; incoming
-# messages then fall back to notify delivery instead of prompt boxes (grant
-# session_write = true there for box delivery).
+# Idempotent and non-destructive for user-owned files: lua/plugin.toml and the
+# config dir's own plugin.toml (maki only applies the lua/ manifests once it
+# exists) are created only when missing — an existing manifest is never
+# overwritten — and require("intercom") is appended to init.lua only when
+# absent. The plugin file itself is image-owned: lua/intercom.lua is refreshed
+# whenever it differs from the shipped copy, so upgraded images also upgrade
+# existing homes. A home whose lua/plugin.toml lacks session_write still loads
+# intercom; incoming messages then fall back to notify delivery instead of
+# prompt boxes (grant session_write = true there for box delivery).
 set -eu
 
-src="/usr/local/share/maki-intercom"
+# overridable for testing; the image ships the plugin in /usr/local/share
+src="${MAKI_INTERCOM_SHARE:-/usr/local/share/maki-intercom}"
 [ -n "${HOME:-}" ] || { echo "maki-intercom-ensure: HOME is not set" >&2; exit 1; }
 [ -f "$src/intercom.lua" ] || { echo "maki-intercom-ensure: $src/intercom.lua missing from the image" >&2; exit 1; }
 
 cfg="$HOME/.config/maki"
 mkdir -p "$cfg/lua"
 
-if [ ! -f "$cfg/lua/intercom.lua" ]; then
+# plugin file is image-managed: replace it when it differs (upgrade path for
+# homes created by an older image); manifests are user-owned and left alone.
+if [ ! -f "$cfg/lua/intercom.lua" ] || ! cmp -s "$src/intercom.lua" "$cfg/lua/intercom.lua"; then
   cp "$src/intercom.lua" "$cfg/lua/intercom.lua"
 fi
 

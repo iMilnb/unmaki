@@ -132,12 +132,20 @@ RUN addgroup -g "$GID" "$USER" && \
     chmod 0440 "/etc/sudoers.d/${USER}"
 
 # maki-intercom: agent-to-agent messaging between maki sessions over Unix
-# sockets (the `intercom` tool, the /intercom command, a prompt hint). Source
-# is PR #1 from our fork — the MAKI_INTERCOM_DIR / MAKI_INTERCOM_NAME
-# overrides so containers can share one socket directory — NOT upstream main
-# and NOT PR #2 (a portable Python daemon by someone else):
-# https://github.com/mounta11n/maki-intercom/pull/1
-# (iMilnb/maki-intercom@socket-dir-env-override, deb7bc6)
+# sockets (the `intercom` tool, the `maki_fleet` tool in master mode, the
+# /intercom command, a prompt hint). Source is the iMilnb fork's default
+# branch `master` (pinned sha below) — it is the official mainline since
+# 2026-12-21 (upstream mounta11n/maki-intercom is unmaintained and its old
+# `main` here is a stale mirror; the former feature branches
+# peer-coordination/socket-dir-env-override/session-routing are merged into
+# master, PR #2 is an unrelated Python daemon). Beyond the boxed protocol it
+# carries: A2A-inspired task states (working, input_required, completed,
+# failed, cancelled), artifacts by path, a heartbeat peer registry
+# (peers/<id>.json: title, cwd, model, role, tier, caps), session-id sockets
+# with title routing, and opt-in maki-master fleet orchestration via
+# MAKI_MASTER=1 — all while keeping the MAKI_INTERCOM_DIR /
+# MAKI_INTERCOM_NAME overrides (PR #1) so containers share one socket
+# directory: https://github.com/iMilnb/maki-intercom/tree/master
 # The plugin ships outside $HOME (/usr/local/share/maki-intercom) because a
 # container started with MAKIHOME bind-mounts its host dir over the image home,
 # hiding anything baked into ~/.config/maki. maki-intercom-ensure.sh (copied
@@ -148,8 +156,10 @@ RUN addgroup -g "$GID" "$USER" && \
 # runs it once so the image home — and anything seeded from it — already
 # carries the plugin.
 RUN set -eux; \
-    git clone --depth 1 --branch socket-dir-env-override \
+    git clone --branch master \
       https://github.com/iMilnb/maki-intercom /tmp/maki-intercom; \
+    git -C /tmp/maki-intercom checkout --detach \
+      25d85f4d52707c3b6c06e2349a492d3103284db3; \
     share="/usr/local/share/maki-intercom"; \
     mkdir -p "$share"; \
     cp /tmp/maki-intercom/plugin/intercom.lua "$share/intercom.lua"; \
@@ -158,14 +168,14 @@ RUN set -eux; \
       '' \
       '# Grants for the Lua files in this lua/ directory (intercom.lua).' \
       '# intercom uses:' \
-      '#   fs_read       - locate the home directory for the socket folder' \
-      '#   fs_write      - create the folder and remove stale socket files' \
-      '#   env           - read MAKI_INTERCOM_DIR and MAKI_INTERCOM_NAME' \
+      '#   fs_read       - locate the home dir, read peer announcements, probe artifact paths' \
+      '#   fs_write      - create the folder, remove stale sockets, write announcement/heartbeat' \
+      '#   env           - MAKI_INTERCOM_DIR/NAME/ROLE/TIER/MODEL/CAPS, MAKI_MASTER' \
       '#   run           - bind and connect Unix sockets (maki.net)' \
       '#   agent         - start a turn in the receiving session' \
       '#   session_write - inject an incoming message as a prompt' \
       '# If lua/plugin.toml already exists in the home (grants belonging to' \
-      '# another plugin), it is left untouched — add these keys there yourself.' \
+      '# another plugin), it is left untouched - add these keys there yourself.' \
       '' \
       '[permissions]' \
       'fs_read = true' \

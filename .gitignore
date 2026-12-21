@@ -5,5 +5,13 @@ unmaki.tar.gz
 # MAKIHOME runtime state (live maki config/state/logs), not source
 home/
 
+# live intercom socket dir (sockets + peers/ heartbeat registry)
+intercom/
+
+# puppet MAKIHOME dirs (launcher examples)
+maki/
+iq3/
+iq4/
+
 # Handover notes for the in-container agent, not project docs
 HANDOVER.md

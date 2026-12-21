@@ -5,8 +5,11 @@
 #   WORK_DIR=~/code LLAMA_CPP_HOST=http://mybox:8001 ./run-maki.sh
 #   POD=maki-lab ./run-maki.sh                 # join/create a pod
 #   MAKIHOME=$PWD/home ./run-maki.sh           # persist /home/maki (config, tmux conf)
-#   MAKI_INTERCOM_DIR=$PWD/intercom ./run-maki.sh # shared intercom socket dir (mounted at /intercom)
+#   MAKI_INTERCOM_DIR=$PWD/intercom ./run-maki.sh # shared intercom socket dir (bind-mounted at the SAME path, so advertised socket/artifact paths match the host)
 #   MAKI_INTERCOM_NAME=peer-a ./run-maki.sh       # intercom peer name (default: cwd basename)
+#   MAKI_INTERCOM_ROLE=worker ./run-maki.sh       # role tag for the intercom peer card
+#   MAKI_INTERCOM_TIER=medium MAKI_INTERCOM_CAPS=build,qemu ./run-maki.sh # fleet metadata (registry)
+#   MAKI_MASTER=1 MAKI_INTERCOM_NAME=master ./run-maki.sh # maki-master mode (maki_fleet tool)
 #   KVM=no ./run-maki.sh                       # skip /dev/kvm passthrough
 #   IMAGE=myrepo/maki:v1 EXTRA_ARGS="--memory=2g" ./run-maki.sh
 #   ./run-maki.sh maki --version               # override container command
@@ -21,8 +24,13 @@ LLAMA_CPP_HOST="${LLAMA_CPP_HOST:-http://host.docker.internal:8001}"
 LLAMA_CPP_API_KEY="${LLAMA_CPP_API_KEY:-}"
 POD="${POD:-}"            # optional pod name to attach to
 MAKIHOME="${MAKIHOME:-}"  # host dir bind-mounted over /home/maki (persisted state)
-MAKI_INTERCOM_DIR="${MAKI_INTERCOM_DIR:-}"    # host dir for the intercom socket; mounted at /intercom
+MAKI_INTERCOM_DIR="${MAKI_INTERCOM_DIR:-}"    # host dir for the intercom socket; mounted at the identical in-container path
 MAKI_INTERCOM_NAME="${MAKI_INTERCOM_NAME:-}"  # intercom peer name; unset -> plugin default (cwd basename)
+MAKI_INTERCOM_ROLE="${MAKI_INTERCOM_ROLE:-}"  # role tag in the intercom peer card; unset -> untagged
+MAKI_INTERCOM_TIER="${MAKI_INTERCOM_TIER:-}"   # fleet capability tier: strong|medium|light (announced)
+MAKI_INTERCOM_MODEL="${MAKI_INTERCOM_MODEL:-}" # override the announced model; unset -> session's own model
+MAKI_INTERCOM_CAPS="${MAKI_INTERCOM_CAPS:-}"   # comma-separated capabilities for master routing
+MAKI_MASTER="${MAKI_MASTER:-}"                 # set -> maki-master mode: registers the maki_fleet tool
 MAKI_TMUX_SESSION="${MAKI_TMUX_SESSION:-}"    # tmux session name inside the container
 KVM="${KVM:-auto}"        # auto|yes|no -> /dev/kvm passthrough for microVMs
 EXTRA_ARGS="${EXTRA_ARGS:-}"
@@ -43,9 +51,16 @@ Environment variables (all optional; defaults in brackets):
   LLAMA_CPP_API_KEY    [empty]                          bearer token if the server needs one
   MAKIHOME             [off]                            host dir mounted at /home/maki; seeded
                        from the image home on first run, reused afterwards (persist config/state)
-  MAKI_INTERCOM_DIR    [off]                            host dir for the intercom socket, mounted
-                       at /intercom; share the host dir across containers to let them talk
+  MAKI_INTERCOM_DIR    [off]                            host dir for the intercom socket, bind-mounted
+                       at the SAME path in the container (announced socket + artifact paths then mean
+                       the same thing on the host and in every container); share the dir to let them talk
   MAKI_INTERCOM_NAME   [cwd basename]                   intercom peer name; set when sessions collide
+  MAKI_INTERCOM_ROLE   [empty]                           role tag shown in the peer card (/intercom)
+  MAKI_INTERCOM_TIER   [empty]                           fleet tier for master routing: strong|medium|light
+  MAKI_INTERCOM_MODEL  [session model]                   override the model announced to the peer registry
+  MAKI_INTERCOM_CAPS   [empty]                           comma-separated capabilities for master routing
+  MAKI_MASTER          [off]                             maki-master mode: adds the maki_fleet tool to
+                       that session (strong model, the one the user talks to)
   POD                  [off]                            run inside a named pod (created with
                        --userns=keep-id + host-gateway mapping if missing)
   KVM                  [auto]                           /dev/kvm passthrough: yes|no|auto
@@ -109,11 +124,17 @@ fi
 if [ -n "$MAKI_INTERCOM_DIR" ]; then
   MAKI_INTERCOM_DIR="$(realpath -m "$MAKI_INTERCOM_DIR")"
   mkdir -p "$MAKI_INTERCOM_DIR"
-  args+=(-v "$MAKI_INTERCOM_DIR:/intercom" -e "MAKI_INTERCOM_DIR=/intercom")
+  # Same path inside and out: the registry announces absolute socket paths and
+  # artifacts are absolute paths too, so host makis and containers must see one
+  # identical path string. (sockaddr_un caps around 107 bytes — the plugin
+  # warns above 100; keep the dir reasonably shallow.)
+  args+=(-v "$MAKI_INTERCOM_DIR:$MAKI_INTERCOM_DIR" -e "MAKI_INTERCOM_DIR=$MAKI_INTERCOM_DIR")
 fi
-if [ -n "$MAKI_INTERCOM_NAME" ]; then
-  args+=(-e "MAKI_INTERCOM_NAME=$MAKI_INTERCOM_NAME")
-fi
+# intercom identity + fleet metadata: forwarded only when set
+for var in MAKI_INTERCOM_NAME MAKI_INTERCOM_ROLE MAKI_INTERCOM_TIER \
+           MAKI_INTERCOM_MODEL MAKI_INTERCOM_CAPS MAKI_MASTER; do
+  if [ -n "${!var}" ]; then args+=(-e "$var=${!var}"); fi
+done
 if [ -n "$MAKI_TMUX_SESSION" ]; then
   args+=(-e "MAKI_TMUX_SESSION=$MAKI_TMUX_SESSION")
 fi
