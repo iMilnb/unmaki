@@ -1,5 +1,7 @@
 # unmaki
 
+![unmaki](https://gcdnb.pbrd.co/images/OsiOwEHcrs5t.png)
+
 The [maki](https://github.com/tontinton/maki) coding TUI in a minimal Alpine
 container, running inside a tmux session styled with the
 [tmux-power](https://github.com/wfxr/tmux-power) **coral** theme. Built for
