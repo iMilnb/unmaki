@@ -159,7 +159,7 @@ RUN set -eux; \
     git clone --branch master \
       https://github.com/iMilnb/maki-peons /tmp/maki-peons; \
     git -C /tmp/maki-peons checkout --detach \
-      14d63f21c7736046b62858f570ee5b24ff37f2d5; \
+      4febae4c54cfb88e4566045b6bbf0fb08aee8225; \
     share="/usr/local/share/maki-peons"; \
     mkdir -p "$share"; \
     cp /tmp/maki-peons/plugin/intercom.lua "$share/intercom.lua"; \
