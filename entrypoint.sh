@@ -3,9 +3,9 @@
 set -eu
 
 # maki only sees config-dir plugins through init.lua's require(), and a MAKIHOME
-# bind mount replaces the image home — install intercom into whichever home is
+# bind mount replaces the image home — install maki-peons into whichever home is
 # current before maki starts. Idempotent; safe on a fresh or pre-existing home.
-/usr/local/bin/maki-intercom-ensure.sh
+/usr/local/bin/maki-peons-ensure.sh
 
 session="${MAKI_TMUX_SESSION:-maki}"
 # -2: force 256 colors. Podman's pty layer sets TERM=xterm on the container

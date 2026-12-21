@@ -13,7 +13,7 @@ podman (works with docker too).
 |---|---|
 | `alpine:3.22` | base, multi-arch (amd64 / arm64) |
 | `maki` | newest release pulled at build time, static musl build, sha256-verified |
-| maki-intercom (fork `master` mainline) | agent-to-agent messaging + fleet orchestration plugin, installed into every home at start (`maki-intercom-ensure.sh`) |
+| maki-peons (fork `master` mainline) | agent-to-agent messaging + fleet orchestration plugin, installed into every home at start (`maki-peons-ensure.sh`) |
 | tmux + tmux-power (coral) | right-side date/time sections disabled |
 | build-base, cmake, pkgconf, ninja, python3/pip, git | build your code from inside |
 | lua5.4 (+ `/usr/local/bin/lua` symlink) | maki plugin dev/tooling; maki itself embeds Lua |
@@ -73,12 +73,12 @@ runtime plumbing. Every setting is an overridable env var:
 | `LLAMA_CPP_HOST` | `http://host.docker.internal:8001` | llama.cpp endpoint for maki |
 | `LLAMA_CPP_API_KEY` | *(empty)* | bearer token if your server needs one |
 | `MAKIHOME` | *(off)* | host dir bind-mounted over `/home/maki` (persist config/state) |
-| `MAKI_INTERCOM_DIR` | *(off)* | host dir for the intercom socket, bind-mounted at the **same path** inside the container — share it across containers and with host makis |
-| `MAKI_INTERCOM_NAME` | *(off)* | intercom peer name (plugin default: cwd basename) |
-| `MAKI_INTERCOM_ROLE` | *(empty)* | role tag in this session's intercom peer card (shown by `/intercom`) |
-| `MAKI_INTERCOM_TIER` | *(empty)* | fleet tier announced to peers: `strong` / `medium` / `light` |
-| `MAKI_INTERCOM_MODEL` | session model | override the model name announced to the peer registry |
-| `MAKI_INTERCOM_CAPS` | *(empty)* | comma-separated capabilities for master routing (e.g. `build,qemu`) |
+| `MAKI_PEONS_DIR` | *(off)* | host dir for the intercom socket, bind-mounted at the **same path** inside the container — share it across containers and with host makis |
+| `MAKI_PEONS_NAME` | *(off)* | intercom peer name (plugin default: cwd basename) |
+| `MAKI_PEONS_ROLE` | *(empty)* | role tag in this session's intercom peer card (shown by `/intercom`) |
+| `MAKI_PEONS_TIER` | *(empty)* | fleet tier announced to peers: `strong` / `medium` / `light` |
+| `MAKI_PEONS_MODEL` | session model | override the model name announced to the peer registry |
+| `MAKI_PEONS_CAPS` | *(empty)* | comma-separated capabilities for master routing (e.g. `build,qemu`) |
 | `MAKI_MASTER` | *(off)* | maki-master mode: registers the `maki_fleet` orchestration tool in that session |
 | `POD` | *(off)* | run inside a named pod (created with the right options) |
 | `KVM` | `auto` | `yes`/`no` to force/skip `/dev/kvm` passthrough |
@@ -92,11 +92,11 @@ Examples:
 WORK_DIR=~/code ~/src/unmaki/run-maki.sh         # maki in ~/code
 LLAMA_CPP_HOST=http://192.168.9.2:8001 ~/src/unmaki/run-maki.sh
 MAKIHOME=$PWD/home ~/src/unmaki/run-maki.sh      # persist ~/.tmux.conf etc.
-MAKI_INTERCOM_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # share the socket with other containers
-MAKI_INTERCOM_NAME=peer-a ~/src/unmaki/run-maki.sh        # avoid peer-name collisions
-MAKI_INTERCOM_ROLE=worker ~/src/unmaki/run-maki.sh        # tag the peer card (shown by /intercom)
-MAKI_MASTER=1 MAKI_INTERCOM_NAME=master MAKI_INTERCOM_TIER=strong MAKI_INTERCOM_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # fleet master
-MAKI_INTERCOM_NAME=iq4 MAKI_INTERCOM_TIER=medium MAKI_INTERCOM_CAPS=build,qemu MAKI_INTERCOM_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # puppet
+MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # share the socket with other containers
+MAKI_PEONS_NAME=peer-a ~/src/unmaki/run-maki.sh        # avoid peer-name collisions
+MAKI_PEONS_ROLE=worker ~/src/unmaki/run-maki.sh        # tag the peer card (shown by /intercom)
+MAKI_MASTER=1 MAKI_PEONS_NAME=master MAKI_PEONS_TIER=strong MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # fleet master
+MAKI_PEONS_NAME=iq4 MAKI_PEONS_TIER=medium MAKI_PEONS_CAPS=build,qemu MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # puppet
 POD=maki-lab ~/src/unmaki/run-maki.sh            # share a pod with other containers
 ./run-maki.sh maki --version                     # any command instead of maki
 ./run-maki.sh bash                               # shell for poking around
@@ -152,24 +152,25 @@ run, later holding live maki state) — it is gone as of 2026-12-18. Keep such a
 dir out of git either way (`.gitignore` covers `home/`).
 
 
-## Intercom plugin
+## Peons plugin (maki-peons)
 
-The image ships [maki-intercom](https://github.com/iMilnb/maki-intercom)
-(agent-to-agent messaging between maki sessions over Unix sockets) from our
-fork's default branch **`master`** (pinned sha in the Dockerfile) — the
-official mainline since 2026-12-21 (upstream mounta11n/maki-intercom is
-unmaintained; the former feature branches `peer-coordination`,
-`session-routing` and `socket-dir-env-override` are merged into it). Beyond
-the boxed protocol and the A2A task states + artifacts it carries a heartbeat
-peer registry — every session announces itself as `peers/<id>.json` in the
-socket dir every 10 s (title, cwd, model, role, tier, caps; older than 30 s =
-dead) — session-id sockets (`s-<id>.sock`, plus a legacy `<name>.sock` alias)
-so containers no longer collide on the `/work` basename, and **opt-in
-maki-master fleet orchestration**. `MAKI_INTERCOM_DIR` /
-`MAKI_INTERCOM_NAME` keep working (the stale upstream-mirror `main` branch
-never had them). It ships in
-`/usr/local/share/maki-intercom` (outside `$HOME`, so no mount hides it), and
-`maki-intercom-ensure.sh` — run by the entrypoint at every container start and
+The image ships [maki-peons](https://github.com/iMilnb/maki-peons)
+(agent-to-agent messaging between maki sessions over Unix sockets; formerly
+maki-intercom — the repo, image plumbing and `MAKI_PEONS_*` env prefix all
+carry the new name, while the tool stays `intercom` and the command stays
+`/intercom`) from our fork's default branch **`master`** (pinned sha in the
+Dockerfile) — the official mainline since 2026-12-21 (upstream
+mounta11n/maki-intercom is unmaintained; the former feature branches
+`peer-coordination`, `session-routing` and `socket-dir-env-override` are
+merged into it). Beyond the boxed protocol and the A2A task states +
+artifacts it carries a heartbeat peer registry — every session announces
+itself as `peers/<id>.json` in the socket dir every 10 s (title, cwd, model,
+role, tier, caps; older than 30 s = dead) — session-id sockets
+(`s-<id>.sock`, plus a legacy `<name>.sock` alias) so containers no longer
+collide on the `/work` basename, fleet broadcast, and **opt-in maki-master
+fleet orchestration**. It ships in
+`/usr/local/share/maki-peons` (outside `$HOME`, so no mount hides it), and
+`maki-peons-ensure.sh` — run by the entrypoint at every container start and
 once at image build — installs it into whichever home is current (and refreshes
 an outdated copy): `~/.config/maki/lua/intercom.lua` + `require("intercom")` in
 `~/.config/maki/init.lua` (maki only `require`s from `lua/` under its config
@@ -177,22 +178,27 @@ dir), with `fs_read`, `fs_write`, `env`, `run`, `agent`, `session_write`
 granted in `~/.config/maki/lua/plugin.toml` (created when missing, never
 overwriting an existing one) and the `min_maki_version = "0.7.4"` floor. No
 approval prompt. A home whose `lua/plugin.toml` predates the install and lacks
-`session_write` still loads intercom — incoming messages then arrive via the
+`session_write` still loads the plugin — incoming messages then arrive via the
 notify fallback instead of prompt boxes.
+
+*Migrating from the old names:* containers still running a pre-rename image
+keep working — the plugin honors `MAKI_INTERCOM_*` with a one-time
+deprecation warning. New setups should use `MAKI_PEONS_*` (below); it takes
+precedence when both are set.
 
 Env vars configure it (all optional, unset by default):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MAKI_INTERCOM_DIR` | `~/.local/state/maki/intercom` | socket directory (announcements live under `peers/` beside the sockets); point several containers at one shared mount to let them talk |
-| `MAKI_INTERCOM_NAME` | live session title, else cwd basename | pinned title; set it when peers would collide or for stable master dispatch addresses |
-| `MAKI_INTERCOM_ROLE` | *(empty)* | one-line role announced in the peer registry, listed by `/intercom` |
-| `MAKI_INTERCOM_TIER` | *(empty)* | `strong` / `medium` / `light` — what the master may delegate to this session |
-| `MAKI_INTERCOM_MODEL` | session's own model | announce a different model name on purpose |
-| `MAKI_INTERCOM_CAPS` | *(empty)* | comma-separated capabilities shown to the master for routing |
+| `MAKI_PEONS_DIR` | `~/.local/state/maki/intercom` | socket directory; announcements live under `peers/` inside it (the shared mount needs write access for that subdir). Point several containers at one shared mount to let them talk |
+| `MAKI_PEONS_NAME` | live session title, else cwd basename | pinned title; set it when peers would collide or for stable master dispatch addresses |
+| `MAKI_PEONS_ROLE` | *(empty)* | one-line role announced in the peer registry, listed by `/intercom` |
+| `MAKI_PEONS_TIER` | *(empty)* | `strong` / `medium` / `light` — what the master may delegate to this session |
+| `MAKI_PEONS_MODEL` | session's own model | announce a different model name on purpose |
+| `MAKI_PEONS_CAPS` | *(empty)* | comma-separated capabilities shown to the master for routing |
 | `MAKI_MASTER` | *(off)* | any value turns this session into the fleet **master**: adds the `maki_fleet` tool |
 
-`run-maki.sh` wires them through: `MAKI_INTERCOM_DIR=<host dir>` is resolved and bind-mounted at the **identical path** inside the container (`-v $dir:$dir`), because the registry announces absolute socket paths and artifacts travel as absolute paths — one shared path string makes host makis and every container see the same thing. Keep the dir shallow (the plugin warns past 100 bytes of socket path). The other vars are forwarded verbatim when set.
+`run-maki.sh` wires them through: `MAKI_PEONS_DIR=<host dir>` is resolved and bind-mounted at the **identical path** inside the container (`-v $dir:$dir`), because the registry announces absolute socket paths and artifacts travel as absolute paths — one shared path string makes host makis and every container see the same thing. Keep the dir shallow (the plugin warns past 100 bytes of socket path). The other vars are forwarded verbatim when set.
 
 With `MAKI_MASTER=1` on the strongest model's container, `maki_fleet` gives it
 `list` (live peers with tier/model/caps from the registry), `dispatch` (a
@@ -205,13 +211,32 @@ stale entries mean "boot that container".
 
 `/intercom` inside maki prints the session's socket, every live announcement
 (name, id, tier, model, role; `(heartbeat lost)` when one stops), task states
-and owed replies, and says which rule produced the path. An exited container
-leaves its `.sock` files behind in the shared dir (nothing removes them); the
-announcement goes stale within 30 s and the sockets are harmless until then —
-delete them by hand once a container is gone for good. Note: with `MAKIHOME`, seeding
-only runs on a fresh dir — but the entrypoint's `maki-intercom-ensure.sh`
-installs intercom into any mounted home at every start, so pre-existing home
-dirs get it automatically (other image-home changes still need a re-seed).
+and owed replies, and says which rule produced the path. Peers are addressed
+by title (`/rename` moves the address live; `MAKI_PEONS_NAME` pins it). An
+exited container leaves its `.sock` files behind in the shared dir (nothing
+removes them); the announcement goes stale within 30 s and the sockets are
+harmless until then — delete them by hand once a container is gone for good.
+Note: with `MAKIHOME`, seeding only runs on a fresh dir — but the entrypoint's
+`maki-peons-ensure.sh` installs the plugin into any mounted home at every
+start, so pre-existing home dirs get it automatically (other image-home
+changes still need a re-seed).
+
+### Verifying a fleet end-to-end
+
+1. Rebuild the image (pin = the mainline sha the Dockerfile names):
+   `podman build -t localhost/unmaki:latest .`
+2. Start two containers on one shared socket dir:
+   ```sh
+   MAKI_PEONS_DIR=$PWD/intercom MAKI_PEONS_NAME=orchestrator ./run-maki.sh
+   MAKI_PEONS_DIR=$PWD/intercom MAKI_PEONS_NAME=worker MAKI_PEONS_TIER=medium \
+     MAKI_PEONS_CAPS=build,grep ./run-maki.sh
+   ```
+3. In either session run `/intercom`: the peer must show up
+   (`worker (id …) … [medium] model: … caps: build,grep`).
+4. From the host shell, `cat intercom/peers/<id>.json` — the heartbeat
+   announcement must exist and update every ~10 s.
+5. With `MAKI_MASTER=1` on the orchestrator, `maki_fleet` `action="list"`
+   shows both tiers and the live/stale flags.
 
 ## KVM / microVMs
 

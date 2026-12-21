@@ -131,24 +131,24 @@ RUN addgroup -g "$GID" "$USER" && \
     printf '%s ALL=(ALL:ALL) NOPASSWD:ALL\n' "${USER}" > "/etc/sudoers.d/${USER}" && \
     chmod 0440 "/etc/sudoers.d/${USER}"
 
-# maki-intercom: agent-to-agent messaging between maki sessions over Unix
+# maki-peons: agent-to-agent messaging between maki sessions over Unix
 # sockets (the `intercom` tool, the `maki_fleet` tool in master mode, the
-# /intercom command, a prompt hint). Source is the iMilnb fork's default
-# branch `master` (pinned sha below) — it is the official mainline since
-# 2026-12-21 (upstream mounta11n/maki-intercom is unmaintained and its old
-# `main` here is a stale mirror; the former feature branches
-# peer-coordination/socket-dir-env-override/session-routing are merged into
-# master, PR #2 is an unrelated Python daemon). Beyond the boxed protocol it
-# carries: A2A-inspired task states (working, input_required, completed,
-# failed, cancelled), artifacts by path, a heartbeat peer registry
-# (peers/<id>.json: title, cwd, model, role, tier, caps), session-id sockets
-# with title routing, and opt-in maki-master fleet orchestration via
-# MAKI_MASTER=1 — all while keeping the MAKI_INTERCOM_DIR /
-# MAKI_INTERCOM_NAME overrides (PR #1) so containers share one socket
-# directory: https://github.com/iMilnb/maki-intercom/tree/master
-# The plugin ships outside $HOME (/usr/local/share/maki-intercom) because a
+# /intercom command, a prompt hint). Source is the default branch `master`
+# of iMilnb/maki-peons (pinned sha below) — the official mainline since
+# 2026-12-21 (the project was renamed from maki-intercom, old URLs redirect;
+# upstream mounta11n is unmaintained, the fork's old `main` is a stale
+# mirror without the env overrides, and the former feature branches are all
+# merged). Beyond the boxed protocol it carries: A2A-inspired task states
+# (working, input_required, completed, failed, cancelled), artifacts by
+# path, a heartbeat peer registry (peers/<id>.json: title, cwd, model,
+# role, tier, caps), session-id sockets with title routing, fleet
+# broadcast, and opt-in maki-master fleet orchestration via MAKI_MASTER=1 —
+# all while keeping the shared-socket-dir overrides, now under the
+# MAKI_PEONS_ prefix (the old MAKI_INTERCOM_ names are still honored with a
+# deprecation warning): https://github.com/iMilnb/maki-peons/tree/master
+# The plugin ships outside $HOME (/usr/local/share/maki-peons) because a
 # container started with MAKIHOME bind-mounts its host dir over the image home,
-# hiding anything baked into ~/.config/maki. maki-intercom-ensure.sh (copied
+# hiding anything baked into ~/.config/maki. maki-peons-ensure.sh (copied
 # below) installs it into whichever home is current — maki only loads
 # config-dir plugins through require() in ~/.config/maki/init.lua, and grants
 # come from ~/.config/maki/lua/plugin.toml (created when missing, an existing
@@ -157,12 +157,12 @@ RUN addgroup -g "$GID" "$USER" && \
 # carries the plugin.
 RUN set -eux; \
     git clone --branch master \
-      https://github.com/iMilnb/maki-intercom /tmp/maki-intercom; \
-    git -C /tmp/maki-intercom checkout --detach \
-      25d85f4d52707c3b6c06e2349a492d3103284db3; \
-    share="/usr/local/share/maki-intercom"; \
+      https://github.com/iMilnb/maki-peons /tmp/maki-peons; \
+    git -C /tmp/maki-peons checkout --detach \
+      14d63f21c7736046b62858f570ee5b24ff37f2d5; \
+    share="/usr/local/share/maki-peons"; \
     mkdir -p "$share"; \
-    cp /tmp/maki-intercom/plugin/intercom.lua "$share/intercom.lua"; \
+    cp /tmp/maki-peons/plugin/intercom.lua "$share/intercom.lua"; \
     printf '%s\n' \
       'min_maki_version = "0.7.4"' \
       '' \
@@ -170,7 +170,7 @@ RUN set -eux; \
       '# intercom uses:' \
       '#   fs_read       - locate the home dir, read peer announcements, probe artifact paths' \
       '#   fs_write      - create the folder, remove stale sockets, write announcement/heartbeat' \
-      '#   env           - MAKI_INTERCOM_DIR/NAME/ROLE/TIER/MODEL/CAPS, MAKI_MASTER' \
+      '#   env           - MAKI_PEONS_DIR/NAME/ROLE/TIER/MODEL/CAPS, MAKI_MASTER' \
       '#   run           - bind and connect Unix sockets (maki.net)' \
       '#   agent         - start a turn in the receiving session' \
       '#   session_write - inject an incoming message as a prompt' \
@@ -185,14 +185,14 @@ RUN set -eux; \
       'agent = true' \
       'session_write = true' \
       > "$share/plugin.toml"; \
-    rm -rf /tmp/maki-intercom
+    rm -rf /tmp/maki-peons
 
-COPY --chmod=755 maki-intercom-ensure.sh /usr/local/bin/maki-intercom-ensure.sh
+COPY --chmod=755 maki-peons-ensure.sh /usr/local/bin/maki-peons-ensure.sh
 
 # Bake the install into the image home (fresh containers and the MAKIHOME seed
 # both start from it); entrypoint.sh re-runs it at every start for mounted homes.
 RUN set -eux; \
-    env HOME="/home/$USER" /usr/local/bin/maki-intercom-ensure.sh; \
+    env HOME="/home/$USER" /usr/local/bin/maki-peons-ensure.sh; \
     chown -R "$USER" "/home/$USER"
 
 # UTF-8 so tmux/maki draw powerline glyphs and box characters. C.UTF-8 is
