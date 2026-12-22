@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # Start the maki TUI container (built from the Dockerfile next to this script).
 #
-# All settings overridable via env:
+# Per-project settings live in .unmakienv in the CURRENT directory (the dir
+# that becomes /work) — KEY=VALUE lines, no need to prefix them before the
+# command:
+#   cat > .unmakienv
+#   MAKI_PEONS_NAME=peer-a
+#   MAKI_PEONS_TIER=medium
+#   ^D
+#   ./run-maki.sh
+# UNMAKIENV=/path picks a different file (e.g. one per fleet role).
+# A real environment variable always overrides the file, so per-run prefixes
+# still work:
 #   WORK_DIR=~/code LLAMA_CPP_HOST=http://mybox:8001 ./run-maki.sh
 #   POD=maki-lab ./run-maki.sh                 # join/create a pod
 #   MAKIHOME=$PWD/home ./run-maki.sh           # persist /home/maki (config, tmux conf)
@@ -15,6 +25,32 @@
 #   ./run-maki.sh maki --version               # override container command
 #   ./run-maki.sh --help                       # show options and variables
 set -euo pipefail
+
+# Per-project settings: .unmakienv in the current directory (plain KEY=VALUE
+# lines; comments with #, optional `export ` and surrounding quotes tolerated,
+# leading ~ expanded; values otherwise literal — no $ expansion, use absolute
+# paths). Each line is applied only when the variable is NOT already in the
+# environment: real env wins over the file.
+if [ -n "${UNMAKIENV+set}" ]; then unmakienv="$UNMAKIENV"   # UNMAKIENV= disables
+else unmakienv="$PWD/.unmakienv"; fi
+if [ -f "$unmakienv" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"        # strip leading whitespace
+    case "$line" in ''|'#'*) continue ;; esac
+    case "$line" in 'export '*) line="${line#export }" ;; esac
+    key="${line%%=*}"; value="${line#*=}"
+    [ "$key" != "$line" ] || continue              # no '=' -> not a setting
+    case "$key" in ''|*[!A-Za-z0-9_]*|[0-9]*) continue ;; esac
+    value="${value%"${value##*[![:space:]]}"}"    # strip trailing whitespace
+    case "$value" in
+      \"*\") value="${value#\"}"; value="${value%\"}" ;;
+      \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    esac
+    value="${value/#\~/$HOME}"
+    if [ -n "${!key+set}" ]; then continue; fi
+    export "$key=$value"
+  done < "$unmakienv"
+fi
 
 IMAGE="${IMAGE:-localhost/unmaki:latest}"
 WORK_DIR="${WORK_DIR:-$PWD}"
@@ -44,7 +80,15 @@ Usage:
   run-maki.sh CMD [ARGS...]   run CMD inside the container instead (e.g. bash, maki --version)
   run-maki.sh -h | --help     show this help
 
-Environment variables (all optional; defaults in brackets):
+Configuration file:
+  .unmakienv in the CURRENT directory (the dir mounted at /work) holds the
+  settings below as KEY=VALUE lines, so you can run ./run-maki.sh without
+  prefixes — preferences are per project. UNMAKIENV=/path selects a different
+  file. Variables set in the real environment always win over the file, so
+  per-run overrides still work. Add .unmakienv to your project's .gitignore.
+
+Environment variables (all optional; defaults in brackets; all also accepted
+in .unmakienv):
   IMAGE                [localhost/unmaki:latest]        image to run
   WORK_DIR             [$PWD]                           host dir mounted at /work
   LLAMA_CPP_HOST       [http://host.docker.internal:8001]  llama.cpp endpoint for maki
@@ -66,8 +110,11 @@ Environment variables (all optional; defaults in brackets):
   KVM                  [auto]                           /dev/kvm passthrough: yes|no|auto
   EXTRA_ARGS           [empty]                          raw podman args, word-split (e.g. --memory=2g)
   MAKI_TMUX_SESSION    [maki]                           tmux session name inside the container
+  UNMAKIENV            [.unmakienv in the current dir]   config file to load ("" disables it)
 
 Examples:
+  ./run-maki.sh                             settings from ./.unmakienv
+  POD=maki-lab run-maki.sh                  per-run override wins over the file
   WORK_DIR=~/code run-maki.sh                 maki in ~/code
   MAKIHOME=$PWD/home run-maki.sh              persist ~/.tmux.conf, maki state across rebuilds
   MAKI_PEONS_DIR=$PWD/intercom run-maki.sh share the intercom socket dir with other containers

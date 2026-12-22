@@ -64,7 +64,21 @@ Pass `--format docker-archive` when the target runs plain Docker
 ## Quick start
 
 Use `run-maki.sh` — it auto-builds the image if missing and wires up all the
-runtime plumbing. Every setting is an overridable env var:
+runtime plumbing. Per-project settings live in a `.unmakienv` file in the
+directory you open (the one that becomes `/work`); a real env var always
+overrides it:
+
+```ini
+# ~/code/my-project/.unmakienv — KEY=VALUE lines, # comments, no $ expansion
+MAKI_PEONS_NAME=peer-a
+MAKI_PEONS_TIER=medium
+MAKI_PEONS_DIR=/home/me/fleet/intercom
+```
+
+Then from that directory, `~/src/unmaki/run-maki.sh` picks it up — every
+project carries its own preferences (add `.unmakienv` to its `.gitignore`).
+`UNMAKIENV=/path` selects a different file (one per fleet role), `UNMAKIENV=`
+disables loading. Variables and their defaults:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -84,19 +98,24 @@ runtime plumbing. Every setting is an overridable env var:
 | `KVM` | `auto` | `yes`/`no` to force/skip `/dev/kvm` passthrough |
 | `EXTRA_ARGS` | *(empty)* | raw podman args, e.g. `--memory=2g` |
 | `MAKI_TMUX_SESSION` | `maki` | tmux session name (inside the container) |
+| `UNMAKIENV` | `./.unmakienv` (current dir) | config file to load (`""` disables) |
 
 Examples:
 
 ```sh
-~/src/unmaki/run-maki.sh                          # maki in $PWD
-WORK_DIR=~/code ~/src/unmaki/run-maki.sh         # maki in ~/code
+cd ~/code/my-project
+cat > .unmakienv <<'EOF'   # per-project puppet: write once, start bare
+MAKI_PEONS_NAME=iq4
+MAKI_PEONS_TIER=medium
+MAKI_PEONS_CAPS=build,qemu
+MAKI_PEONS_DIR=/home/me/fleet/intercom
+EOF
+~/src/unmaki/run-maki.sh   # reads ./.unmakienv, mounts . as /work
+UNMAKIENV=master.env ~/src/unmaki/run-maki.sh   # a different role config
+WORK_DIR=~/code ~/src/unmaki/run-maki.sh         # per-run override (wins over the file)
 LLAMA_CPP_HOST=http://192.168.9.2:8001 ~/src/unmaki/run-maki.sh
 MAKIHOME=$PWD/home ~/src/unmaki/run-maki.sh      # persist ~/.tmux.conf etc.
-MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # share the socket with other containers
-MAKI_PEONS_NAME=peer-a ~/src/unmaki/run-maki.sh        # avoid peer-name collisions
-MAKI_PEONS_ROLE=worker ~/src/unmaki/run-maki.sh        # tag the peer card (shown by /intercom)
-MAKI_MASTER=1 MAKI_PEONS_NAME=master MAKI_PEONS_TIER=strong MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # fleet master
-MAKI_PEONS_NAME=iq4 MAKI_PEONS_TIER=medium MAKI_PEONS_CAPS=build,qemu MAKI_PEONS_DIR=$PWD/intercom ~/src/unmaki/run-maki.sh  # puppet
+MAKI_PEONS_NAME=peer-a ~/src/unmaki/run-maki.sh  # one-off peer name
 POD=maki-lab ~/src/unmaki/run-maki.sh            # share a pod with other containers
 ./run-maki.sh maki --version                     # any command instead of maki
 ./run-maki.sh bash                               # shell for poking around
@@ -228,7 +247,8 @@ dirs get it automatically (other image-home changes still need a re-seed).
 
 1. Rebuild the image (pin = the mainline sha the Dockerfile names):
    `podman build -t localhost/unmaki:latest .`
-2. Start two containers on one shared socket dir:
+2. Start two containers on one shared socket dir (prefix form; the same
+   settings fit in `.unmakienv` — two files + `UNMAKIENV=` per role):
    ```sh
    MAKI_PEONS_DIR=$PWD/intercom MAKI_PEONS_NAME=orchestrator ./run-maki.sh
    MAKI_PEONS_DIR=$PWD/intercom MAKI_PEONS_NAME=worker MAKI_PEONS_TIER=medium \

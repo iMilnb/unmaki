@@ -15,3 +15,6 @@ iq4/
 
 # Handover notes for the in-container agent, not project docs
 HANDOVER.md
+
+# Per-project launcher config (peer names, socket dirs, endpoints)
+.unmakienv
