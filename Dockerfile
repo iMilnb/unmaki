@@ -5,7 +5,7 @@
 #
 # Build:
 #   podman build -t maki .                      # latest release
-#   podman build --build-arg MAKI_VERSION=v0.7.4 -t maki .
+#   podman build --build-arg MAKI_VERSION=v0.8.1 -t maki .
 #
 # The maki user's uid/gid default to 1000 (typical first Linux user); pass
 # --build-arg UID=$(id -u) --build-arg GID=$(id -g) to match an odd host id.
@@ -164,7 +164,7 @@ RUN set -eux; \
     mkdir -p "$share"; \
     cp /tmp/maki-peons/plugin/intercom.lua "$share/intercom.lua"; \
     printf '%s\n' \
-      'min_maki_version = "0.7.4"' \
+      'min_maki_version = "0.8.1"' \
       '' \
       '# Grants for the Lua files in this lua/ directory (intercom.lua).' \
       '# intercom uses:' \
