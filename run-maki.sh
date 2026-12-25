@@ -22,6 +22,9 @@
 #   MAKI_MASTER=1 MAKI_PEONS_NAME=master ./run-maki.sh # maki-master mode (maki_fleet tool)
 #   KVM=no ./run-maki.sh                       # skip /dev/kvm passthrough
 #   IMAGE=myrepo/maki:v1 EXTRA_ARGS="--memory=2g" ./run-maki.sh
+#   ./run-maki.sh -l                         # maki directly on the host (no
+#                                            # container) — same per-instance
+#                                            # isolation, see --help
 #   ./run-maki.sh maki --version               # override container command
 #   ./run-maki.sh --help                       # show options and variables
 set -euo pipefail
@@ -52,11 +55,30 @@ if [ -f "$unmakienv" ]; then
   done < "$unmakienv"
 fi
 
+script_dir="$(dirname "$0")"
+
+# -l/--local: run the host maki binary instead of the container (same
+# .unmakienv/MAKIHOME/peons semantics, no podman). Parsed before defaults so
+# mode-specific defaults can differ.
+local_mode=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -l|--local) local_mode=1; shift ;;
+    --) shift; break ;;            # separator: everything after is for maki
+    *) break ;;
+  esac
+done
+
 IMAGE="${IMAGE:-localhost/unmaki:latest}"
 WORK_DIR="${WORK_DIR:-$PWD}"
 # LLAMA_CPP_HOST default must match the image ENV (Dockerfile); the launcher
-# always passes it explicitly with -e, so bare-image and launcher agree.
-LLAMA_CPP_HOST="${LLAMA_CPP_HOST:-http://host.docker.internal:8001}"
+# always passes it explicitly with -e, so bare-image and launcher agree. In
+# local mode there is no container network: the host is the host, localhost.
+if [ "$local_mode" = 1 ]; then
+  LLAMA_CPP_HOST="${LLAMA_CPP_HOST:-http://localhost:8001}"
+else
+  LLAMA_CPP_HOST="${LLAMA_CPP_HOST:-http://host.docker.internal:8001}"
+fi
 LLAMA_CPP_API_KEY="${LLAMA_CPP_API_KEY:-}"
 POD="${POD:-}"            # optional pod name to attach to
 MAKIHOME="${MAKIHOME:-}"  # host dir bind-mounted over /home/maki (persisted state)
@@ -77,8 +99,25 @@ run-maki.sh — start the maki TUI container (auto-builds the image if missing)
 
 Usage:
   run-maki.sh                 maki TUI in $PWD (inside tmux)
+  run-maki.sh -l | --local    run maki directly on the host — no image, no
+                              podman, same per-instance isolation (below)
   run-maki.sh CMD [ARGS...]   run CMD inside the container instead (e.g. bash, maki --version)
   run-maki.sh -h | --help     show this help
+
+Local mode (-l):
+  Runs the host's maki binary ($MAKI_BIN) with the same .unmakienv handling.
+  With MAKIHOME set, maki's config/state/data/cache dirs are redirected into
+  it via XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_DATA_HOME and XDG_CACHE_HOME
+  (maki follows XDG, see the docs' directory layout) — separated instances
+  per project, while $HOME itself is untouched. maki runs in the foreground
+  (no tmux; local instances would share one host tmux server). IMAGE, POD,
+  KVM, EXTRA_ARGS and MAKI_TMUX_SESSION are ignored; LLAMA_CPP_HOST defaults
+  to http://localhost:8001. Session headers ("cwd" in the first line of
+  state/maki/sessions/*.jsonl) are re-keyed at every start — by -l to the
+  current host path, by the container launcher to /work — so your sessions
+  show up in both modes, never lost; only MAKIHOME roots are touched and a
+  one-line notice prints only when something changed. Trailing arguments go
+  to maki itself.
 
 Configuration file:
   .unmakienv in the CURRENT directory (the dir mounted at /work) holds the
@@ -111,9 +150,11 @@ in .unmakienv):
   EXTRA_ARGS           [empty]                          raw podman args, word-split (e.g. --memory=2g)
   MAKI_TMUX_SESSION    [maki]                           tmux session name inside the container
   UNMAKIENV            [.unmakienv in the current dir]   config file to load ("" disables it)
+  MAKI_BIN             [maki]                             binary to run in local mode
 
 Examples:
   ./run-maki.sh                             settings from ./.unmakienv
+  ./run-maki.sh -l                          same session, on the host, no container
   POD=maki-lab run-maki.sh                  per-run override wins over the file
   WORK_DIR=~/code run-maki.sh                 maki in ~/code
   MAKIHOME=$PWD/home run-maki.sh              persist ~/.tmux.conf, maki state across rebuilds
@@ -133,8 +174,54 @@ case "${1:-}" in
   -h|--help) usage; exit 0 ;;
 esac
 
+# Re-key session headers so the /work <-> host-path pair follows the mode
+# you start in: maki only lists sessions whose FIRST LINE says "cwd" match
+# the current path. Only ever inside a MAKIHOME state root, only ever
+# flipping exactly the <from> path, and it invalidates the scan cache when
+# it changed anything. One maki at a time per state root (an active writer
+# keeps its file descriptor across the in-place rewrite).
+rekey_sessions() {  # $1 = path currently claimed in headers, $2 = new path
+  [ -n "$MAKIHOME" ] || return 0
+  state="$MAKIHOME/.local/state/maki"
+  [ -d "$state/sessions" ] || return 0
+  n=0
+  for f in "$state"/sessions/*.jsonl; do
+    [ -e "$f" ] || continue
+    if head -n1 "$f" | grep -qF "\"cwd\":\"$1\""; then
+      sed -i "1s#\"cwd\":\"$1\"#\"cwd\":\"$2\"#" "$f"
+      n=$((n+1))
+    fi
+  done
+  if [ "$n" -gt 0 ]; then
+    rm -f "$state/sessions/scan_cache.json"
+    echo "re-keyed $n session(s): $1 -> $2" >&2
+  fi
+  return 0
+}
+
+# --- local mode: run the host maki, per-instance dirs via XDG -------------
+if [ "$local_mode" = 1 ]; then
+  maki_bin="${MAKI_BIN:-maki}"
+  command -v "$maki_bin" >/dev/null || { echo "local mode: '$maki_bin' not found (set MAKI_BIN)" >&2; exit 1; }
+  if [ -n "$MAKIHOME" ]; then
+    MAKIHOME="$(realpath -m "$MAKIHOME")"
+    mkdir -p "$MAKIHOME"
+    # maki follows XDG (https://maki.sh/docs/configuration/#directory-layout),
+    # so its dirs move by pointing them into MAKIHOME — the same .config/ +
+    # .local/ layout a container MAKIHOME mount builds, so one dir works for
+    # both modes. $HOME itself is left alone.
+    export XDG_CONFIG_HOME="$MAKIHOME/.config"
+    export XDG_STATE_HOME="$MAKIHOME/.local/state"
+    export XDG_DATA_HOME="$MAKIHOME/.local/share"
+    export XDG_CACHE_HOME="$MAKIHOME/.cache"
+  fi
+  export LLAMA_CPP_HOST LLAMA_CPP_API_KEY
+  rekey_sessions /work "$WORK_DIR"
+  cd "$WORK_DIR"
+  exec "$maki_bin" "$@"
+fi
+
 command -v podman >/dev/null || { echo "podman not found" >&2; exit 1; }
-script_dir="$(dirname "$0")"
 WORK_DIR="$(realpath "$WORK_DIR")" || { echo "WORK_DIR missing: $WORK_DIR" >&2; exit 1; }
 
 if ! podman image exists "$IMAGE"; then
@@ -167,6 +254,10 @@ if [ -n "$MAKIHOME" ]; then
   fi
   args+=(-v "$MAKIHOME:/home/maki")
 fi
+
+# flip session headers back to the container path for this project (see
+# rekey_sessions: -l flips them to the host path; sessions follow the mode)
+rekey_sessions "$WORK_DIR" /work
 
 if [ -n "$MAKI_PEONS_DIR" ]; then
   MAKI_PEONS_DIR="$(realpath -m "$MAKI_PEONS_DIR")"

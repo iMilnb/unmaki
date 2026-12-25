@@ -99,6 +99,7 @@ disables loading. Variables and their defaults:
 | `EXTRA_ARGS` | *(empty)* | raw podman args, e.g. `--memory=2g` |
 | `MAKI_TMUX_SESSION` | `maki` | tmux session name (inside the container) |
 | `UNMAKIENV` | `./.unmakienv` (current dir) | config file to load (`""` disables) |
+| `MAKI_BIN` | `maki` | binary to run in local mode |
 
 Examples:
 
@@ -111,6 +112,7 @@ MAKI_PEONS_CAPS=build,qemu
 MAKI_PEONS_DIR=/home/me/fleet/intercom
 EOF
 ~/src/unmaki/run-maki.sh   # reads ./.unmakienv, mounts . as /work
+~/src/unmaki/run-maki.sh -l                       # same isolation, no container (see Local mode)
 UNMAKIENV=master.env ~/src/unmaki/run-maki.sh   # a different role config
 WORK_DIR=~/code ~/src/unmaki/run-maki.sh         # per-run override (wins over the file)
 LLAMA_CPP_HOST=http://192.168.9.2:8001 ~/src/unmaki/run-maki.sh
@@ -121,6 +123,42 @@ POD=maki-lab ~/src/unmaki/run-maki.sh            # share a pod with other contai
 ./run-maki.sh bash                               # shell for poking around
 ./run-maki.sh --help                             # list options and env vars
 ```
+
+## Local mode — `run-maki.sh -l`, no container
+
+Same launcher, same per-project config — but the host's maki binary instead of
+podman. Its point is running many separated instances (different configs,
+memories, `LLAMA_CPP_HOST`) without building or mounting anything:
+
+```sh
+cd ~/code/other-project
+MAKIHOME=$PWD/home ./run-maki.sh -l     # this instance's home stays here
+```
+
+What it does:
+
+- loads the same `./.unmakienv` (same precedence: real env > file);
+- with `MAKIHOME` set, redirects maki's dirs into it via `XDG_CONFIG_HOME`,
+  `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` — maki follows XDG
+  ([directory layout](https://maki.sh/docs/configuration/#directory-layout)),
+  so config, sessions, **memories**, cache all land under `MAKIHOME` while
+  `$HOME` itself is untouched. The layout matches a container's `MAKIHOME`
+  mount (`$MAKIHOME` ends up holding `.config/maki/` + `.local/state/maki/`
+  in both modes); without `MAKIHOME`, your real environment is used as-is;
+- `LLAMA_CPP_HOST` defaults to `http://localhost:8001` (there is no
+  container network — the host is the host);
+- session headers (`"cwd"` in the first line of `state/maki/sessions/*.jsonl`)
+  are re-keyed at every start — `-l` re-keys `/work` → the current host path,
+  the container launcher re-keys host path → `/work`. Your sessions therefore
+  show up in BOTH modes and are never lost to a path change. Only MAKIHOME
+  state roots are ever touched, only that exact path pair is flipped
+  (unrelated cwds are left alone), and a one-line notice prints when
+  something changed. One maki at a time per state root.
+- runs in the foreground — **no tmux wrap**: local instances share the one
+  host tmux server and their sessions would collide;
+- trailing arguments (`-l -- maki-args…` or just `-l maki-args…`) go to maki;
+- `IMAGE`, `POD`, `KVM`, `EXTRA_ARGS`, `MAKI_TMUX_SESSION` are ignored;
+  `MAKI_BIN` picks a different binary.
 
 ## Bare podman
 
