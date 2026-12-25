@@ -35,7 +35,7 @@ Build args:
 
 | Arg | Default | Purpose |
 |---|---|---|
-| `MAKI_VERSION` | `latest` | pin e.g. `v0.8.1` for reproducible builds |
+| `MAKI_VERSION` | `latest` | pin e.g. `v0.8.2` for reproducible builds |
 | `UID` / `GID` | `1000` | match an unusual host uid/gid (usually not needed — `--userns=keep-id` handles mapping at runtime) |
 | `TARGETARCH` | auto | only matters for manual overrides |
 
@@ -233,7 +233,7 @@ an outdated copy): `~/.config/maki/lua/intercom.lua` + `require("intercom")` in
 `~/.config/maki/init.lua` (maki only `require`s from `lua/` under its config
 dir), with `fs_read`, `fs_write`, `env`, `run`, `agent`, `session_write`
 granted in `~/.config/maki/lua/plugin.toml` (created when missing, never
-overwriting an existing one) and the `min_maki_version = "0.8.1"` floor. No
+overwriting an existing one) and the `min_maki_version = "0.8.2"` floor. No
 approval prompt. A home whose `lua/plugin.toml` predates the install and lacks
 `session_write` still loads the plugin — incoming messages then arrive via the
 notify fallback instead of prompt boxes.
